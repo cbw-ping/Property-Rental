@@ -1,0 +1,10 @@
+/.idea/
+/bitehouse.iml
+.DS_Store
+**/.DS_Store
+Thumbs.db
+**/Thumbs.db
+target/
+**/target/
+*.class
+*.log

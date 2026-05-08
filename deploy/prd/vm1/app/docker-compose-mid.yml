@@ -1,0 +1,221 @@
+version: '3.8'
+#启动命令 docker compose -p bitehouse -f docker-compose-mid.yml up -d
+services:
+  bitehouse-mysql-master:
+    container_name: bitehouse-mysql-master
+    image: mysql:8.4.2
+    ports:
+      - "3308:3306"
+    volumes:
+      # 数据挂载
+      - ../data/bitehousedata/mysql/data:/var/lib/mysql
+      - ./mysql/init/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./mysql/sql:/opt/sql
+    command: [
+      'mysqld',
+      '--innodb-buffer-pool-size=80M',
+      '--character-set-server=utf8mb4',
+      '--collation-server=utf8mb4_unicode_ci',
+      '--default-time-zone=+8:00',
+      '--lower-case-table-names=1',
+      '--explicit_defaults_for_timestamp=true',
+      '--server-id=1',
+      '--log-bin=mysql-bin',
+      '--binlog-ignore-db=mysql',
+      '--binlog-cache-size=256M',
+      '--binlog-format=ROW',
+      '--max_connections=2000'
+    ]
+    restart: always
+    networks:
+      bitehouse_network_prd:
+    healthcheck:
+      test: mysql --user=bitedev -h127.0.0.1 --password='bite@123' -e "SELECT 1;"
+      start_period: 30s
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    environment:
+      TZ: Asia/Shanghai
+      MYSQL_ROOT_PASSWORD: bite@123
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 20000
+        hard: 40000
+  bitehouse-redis01:
+    container_name: bitehouse-redis01
+    image: redis:7.0.15
+    ports:
+      - "6380:6380"
+      - "16380:16380"
+    volumes:
+      - ./redis/conf/redis01.conf:/usr/local/etc/redis/redis.conf
+      - ../data/bitehousedata/redis01/data:/data
+    command: redis-server /usr/local/etc/redis/redis.conf
+    restart: always
+    networks:
+      bitehouse_network_prd:
+    healthcheck:
+      test: [ "CMD", "redis-cli","-p","6380", "ping" ]
+      start_period: 3s
+      interval: 3s
+      timeout: 5s
+      retries: 3
+  bitehouse-redis02:
+    container_name: bitehouse-redis02
+    image: redis:7.0.15
+    ports:
+      - "6381:6381"
+      - "16381:16381"
+    volumes:
+      - ./redis/conf/redis02.conf:/usr/local/etc/redis/redis.conf
+      - ../data/bitehousedata/redis02/data:/data
+    command: redis-server /usr/local/etc/redis/redis.conf
+    restart: always
+    networks:
+      bitehouse_network_prd:
+    healthcheck:
+      test: [ "CMD", "redis-cli","-p","6381", "ping" ]
+      start_period: 3s
+      interval: 3s
+      timeout: 5s
+      retries: 3
+  bitehouse-redis03:
+    container_name: bitehouse-redis03
+    image: redis:7.0.15
+    ports:
+      - "6382:6382"
+      - "16382:16382"
+    volumes:
+      - ./redis/conf/redis03.conf:/usr/local/etc/redis/redis.conf
+      - ../data/bitehousedata/redis03/data:/data
+    command: redis-server /usr/local/etc/redis/redis.conf
+    restart: always
+    networks:
+      bitehouse_network_prd:
+    healthcheck:
+      test: [ "CMD", "redis-cli","-p","6382", "ping" ]
+      start_period: 3s
+      interval: 3s
+      timeout: 5s
+      retries: 3
+  bitehouse-nacos01:
+    container_name: bitehouse-nacos01
+    image: nacos/nacos-server:v2.2.2
+    environment:
+      - MODE=cluster
+      - JVM_XMS=512m
+      - JVM_XMX=512m
+      - JVM_XMN=256m
+      - NACOS_APPLICATION_PORT=8854
+      - SPRING_DATASOURCE_PLATFORM=mysql
+      - MYSQL_SERVICE_HOST=81.70.158.18
+      - MYSQL_SERVICE_PORT=3308
+      - MYSQL_SERVICE_DB_NAME=bitehouse_nacos_prd
+      - MYSQL_SERVICE_USER=bitedev
+      - MYSQL_SERVICE_PASSWORD=bite@123
+      - NACOS_SERVER_IP=81.70.158.18
+      - NACOS_SERVERS=81.70.158.18:8854 81.70.158.18:8856 81.70.158.18:8858
+    volumes:
+      - ../data/bitehousedata/nacos01/logs/:/home/nacos/logs
+      - ../data/bitehousedata/nacos01/tomcatlogs/:/home/bit/nacos/tomcat/logs/
+      - ./nacos/conf/application.properties:/home/nacos/conf/application.properties
+    ports:
+      - "8854:8854"
+      - "9854:9854"
+      - "9855:9855"
+    restart: always
+    networks:
+      bitehouse_network_prd:
+    depends_on:
+      bitehouse-mysql-master:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8854/nacos" ]
+      start_period: 30s
+      interval: 10s
+      timeout: 10s
+      retries: 10
+  bitehouse-nacos02:
+    container_name: bitehouse-nacos02
+    image: nacos/nacos-server:v2.2.2
+    environment:
+      - MODE=cluster
+      - JVM_XMS=512m
+      - JVM_XMX=512m
+      - JVM_XMN=256m
+      - NACOS_APPLICATION_PORT=8856
+      - SPRING_DATASOURCE_PLATFORM=mysql
+      - MYSQL_SERVICE_HOST=81.70.158.18
+      - MYSQL_SERVICE_PORT=3308
+      - MYSQL_SERVICE_DB_NAME=bitehouse_nacos_prd
+      - MYSQL_SERVICE_USER=bitedev
+      - MYSQL_SERVICE_PASSWORD=bite@123
+      - NACOS_SERVER_IP=81.70.158.18
+      - NACOS_SERVERS=81.70.158.18:8854 81.70.158.18:8856 81.70.158.18:8858
+    volumes:
+      - ../data/bitehousedata/nacos02/logs/:/home/nacos/logs
+      - ../data/bitehousedata/nacos02/tomcatlogs/:/home/bit/nacos/tomcat/logs/
+      - ./nacos/conf/application.properties:/home/nacos/conf/application.properties
+    ports:
+      - "8856:8856"
+      - "9856:9856"
+      - "9857:9857"
+    restart: always
+    networks:
+      bitehouse_network_prd:
+    depends_on:
+      bitehouse-mysql-master:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8856/nacos" ]
+      start_period: 30s
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  bitehouse-rabbitmq01:
+    image: rabbitmq:3.12.6-management
+    container_name: bitehouse-rabbitmq01
+    restart: always
+    hostname: bitehouse-rabbitmq01
+    extra_hosts:
+      - "bitehouse-rabbitmq02:81.70.158.18"
+    environment:
+      RABBITMQ_ERLANG_COOKIE: 'BITECOOKIE'
+      RABBITMQ_NODE_PORT: 5673
+      RABBITMQ_NODENAME: "bitehouse-rabbitmq01"
+      # 用户名
+      RABBITMQ_DEFAULT_USER: admin
+      # 密码
+      RABBITMQ_DEFAULT_PASS: bite@123
+    ports:
+      - "4369:4369"
+      - "5673:5673"
+      - "15673:15673"
+      - "25673:25673"
+    volumes:
+      - ./rabbitmq/conf/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf
+      - ../data/bitehousedata/rabbitmq01/log:/var/log/rabbitmq
+      - ../data/bitehousedata/rabbitmq01/data:/var/lib/rabbitmq
+    networks:
+      bitehouse_network_prd:
+    healthcheck:
+      test: [ "CMD", "rabbitmqctl", "status" ]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+  bitehouse-webprd:
+    image: nginx:1.24.0
+    container_name: bitehouse-webprd
+    restart: always
+    networks:
+      bitehouse_network_prd:
+    ports:
+      - "8666:80"
+    volumes:
+      - ./nginx/conf/nginx.conf:/etc/nginx/nginx.conf
+      - ./nginx/web/dist:/data/bitehouse/web/dist
+
+networks:
+  bitehouse_network_prd:
