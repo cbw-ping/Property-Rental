@@ -13,6 +13,8 @@ import com.bitejiuyeke.bitecommoncache.utils.CacheUtil;
 import com.bitejiuyeke.bitecommoncore.domain.dto.BasePageDTO;
 import com.bitejiuyeke.bitecommoncore.utils.PageUtil;
 import com.bitejiuyeke.bitecommonredis.service.RedisService;
+import com.bitejiuyeke.bitecommondomain.domain.ResultCode;
+import com.bitejiuyeke.bitecommondomain.exception.ServiceException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.github.benmanes.caffeine.cache.Cache;
 import jakarta.annotation.PostConstruct;
@@ -285,7 +287,11 @@ public class BiteMapServiceImpl implements IBiteMapService {
         SuggestSearchDTO suggestSearchDTO = new SuggestSearchDTO();
         BeanUtils.copyProperties(placeSearchReqDTO, suggestSearchDTO);
         suggestSearchDTO.setPageIndex(placeSearchReqDTO.getPageNo());
-        suggestSearchDTO.setId(String.valueOf(placeSearchReqDTO.getId()));
+        SysRegion region = regionMapper.selectById(placeSearchReqDTO.getId());
+        if (region == null) {
+            throw new ServiceException(ResultCode.INVALID_REGION);
+        }
+        suggestSearchDTO.setRegion(region.getName());
         // 2 调用地图位置查询接口
         PoiListDTO poiListDTO = mapProvider.searchQQMapPlaceByRegion(suggestSearchDTO);
         // 3 做结果对象转换

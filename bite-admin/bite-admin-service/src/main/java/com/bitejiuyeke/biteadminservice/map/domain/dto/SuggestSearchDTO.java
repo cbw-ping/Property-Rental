@@ -14,9 +14,9 @@ public class SuggestSearchDTO {
     private String keyword;
 
     /**
-     * 城市id
+     * 腾讯地图搜索的城市范围
      */
-    private String id;
+    private String region;
 
     /**
      * 页码

@@ -21,4 +21,6 @@ public class SignDTO {
     private String xOSSDate;
 
     private String policy;
+
+    private Integer expire;
 }

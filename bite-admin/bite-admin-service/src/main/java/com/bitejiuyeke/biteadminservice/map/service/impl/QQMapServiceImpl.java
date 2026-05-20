@@ -16,6 +16,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.cloud.context.config.annotation.RefreshScope;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
+import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.client.RestTemplate;
 
 /**
@@ -52,11 +53,16 @@ public class QQMapServiceImpl implements IMapProvider {
     @Override
     public PoiListDTO searchQQMapPlaceByRegion(SuggestSearchDTO suggestSearchDTO) {
         // 1 构建请求url
-        String url = String.format(
-                apiServer + MapConstants.QQMAP_API_PLACE_SUGGESTION +
-                        "?key=%s&region=%s&region_fix=1&page_index=%s&page_size=%s&keyword=%s",
-                key, suggestSearchDTO.getId(), suggestSearchDTO.getPageIndex(), suggestSearchDTO.getPageSize(),suggestSearchDTO.getKeyword()
-        );
+        String url = UriComponentsBuilder.fromHttpUrl(apiServer + MapConstants.QQMAP_API_PLACE_SUGGESTION)
+                .queryParam("key", key)
+                .queryParam("region", suggestSearchDTO.getRegion())
+                .queryParam("region_fix", 1)
+                .queryParam("page_index", suggestSearchDTO.getPageIndex())
+                .queryParam("page_size", suggestSearchDTO.getPageSize())
+                .queryParam("keyword", suggestSearchDTO.getKeyword())
+                .build()
+                .encode()
+                .toUriString();
         // 2 直接发送请求，并拿到返回结果再做对象转换
         ResponseEntity<PoiListDTO> response =  restTemplate.getForEntity(url, PoiListDTO.class);
         if (!response.getStatusCode().is2xxSuccessful()) {

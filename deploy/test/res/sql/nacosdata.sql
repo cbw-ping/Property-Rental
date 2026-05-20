@@ -155,7 +155,7 @@ oss:
   bucketName: 你的阿里云OSS桶名称
   presignedUrlExpireInMinutes: 60
   pathPrefix: 你的阿里云OSS路径前缀/
-  expre: 600
+  expire: 600
   minLen: 0
   maxLen: 1073741824
 

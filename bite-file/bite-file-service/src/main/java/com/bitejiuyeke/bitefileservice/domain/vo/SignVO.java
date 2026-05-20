@@ -21,4 +21,6 @@ public class SignVO {
     private String xOSSDate;
 
     private String policy;
+
+    private Integer expire;
 }
