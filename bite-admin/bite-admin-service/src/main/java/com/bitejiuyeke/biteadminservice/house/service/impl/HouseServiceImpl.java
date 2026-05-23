@@ -30,9 +30,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Arrays;
-import java.util.Dictionary;
-import java.util.List;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -72,8 +70,27 @@ public class HouseServiceImpl implements IHouseService {
     public Long addOrEdit(HouseAddOrEditReqDTO houseAddOrEditReqDTO) {
         //1.检验参数
         checkAddOrEditReq(houseAddOrEditReqDTO);
+
+        // houseId 有值表示编辑；houseId 为空表示新增。
+        Long houseId = houseAddOrEditReqDTO.getHouseId();
+        House existHouse = null;
+        List<TagHouse> existTagHouses = Collections.emptyList();
+        if(null != houseId){
+            // 编辑时必须先查旧房源，用旧数据和新请求对比城市、标签映射是否变化。
+            existHouse = houseMapper.selectById(houseId);
+            if(null == existHouse){
+                throw new ServiceException("房源id不存在：" + houseId, ResultCode.INVALID_CODE.getCode());
+            }
+            // 记录编辑前已有的标签映射，后面只增删变化的标签关系。
+            existTagHouses = tagHouseMapper.selectList(
+                    new LambdaQueryWrapper<TagHouse>()
+                            .eq(TagHouse::getHouseId, houseId));
+        }
+
         //2.设置房源基本信息
         House house = new House();
+        // 关键：DTO 里叫 houseId，数据库主键字段叫 id；编辑时必须设置 id，否则会被当成新增。
+        house.setId(houseId);
         house.setUserId(houseAddOrEditReqDTO.getUserId());
         house.setTitle(houseAddOrEditReqDTO.getTitle());
         house.setRentType(houseAddOrEditReqDTO.getRentType());
@@ -100,36 +117,27 @@ public class HouseServiceImpl implements IHouseService {
         house.setDetailAddress(houseAddOrEditReqDTO.getDetailAddress());
         house.setLongitude(BigDecimal.valueOf(houseAddOrEditReqDTO.getLongitude()));
         house.setLatitude(BigDecimal.valueOf(houseAddOrEditReqDTO.getLatitude()));
-        //如果是新增，调用完之后，house里会填充
-        houseMapper.insertOrUpdate(house);
 
-
-        //4.编辑 需要判断是否更新，城市房源映射，标签房源映射
-        //4.1新增Mysql
-        //4.2新增Redis
-        //判断是否需要修改城市房源的映射
-        if(null != houseAddOrEditReqDTO.getHouseId()){
-            House existHouse = houseMapper.selectById(houseAddOrEditReqDTO.getHouseId());
+        // 编辑：只更新房源主表；城市、标签映射表只有发生变化时才同步更新。
+        if(null != houseId){
+            houseMapper.updateById(house);
             if(cityHouseNeedChange(existHouse,houseAddOrEditReqDTO.getCityId())){
-                //改变才更新
-                editCityHouses();
+                // 城市变了：删除旧城市映射，新增新城市映射，并同步城市房源缓存。
+                editCityHouses(houseId, existHouse.getCityId(),
+                        houseAddOrEditReqDTO.getCityId(), houseAddOrEditReqDTO.getCityName()
+                );
             }
-            //判断是否需要修改标签房源的映射
-            List<TagHouse> tagHouses = tagHouseMapper.selectList(
-                    new LambdaQueryWrapper<TagHouse>()
-                            .eq(TagHouse::getHouseId,houseAddOrEditReqDTO.getHouseId()));
-            if(tagHouseNeedChange(tagHouses,houseAddOrEditReqDTO.getTagCodes())){
-                //改变才更新
-                editTagHouses();
+            if(tagHouseNeedChange(existTagHouses,houseAddOrEditReqDTO.getTagCodes())){
+                // 标签变了：只删除取消的标签，只新增新加的标签。
+                editTagHouses(houseId,existTagHouses,houseAddOrEditReqDTO.getTagCodes());
             }
         }
 
-
-        //3.新增
-        //3.1新增Mysql(House HouseStatus TagHouse CityHouse)
-        //3.2新增Redis
-        if(null == houseAddOrEditReqDTO.getHouseId()){
-            //新增HouseStatus TagHouse CityHouse 都需要一个houseId 去做关联
+        // 新增：先插入房源主表拿到自增 id，再用这个 id 新增状态、城市映射、标签映射。
+        if(null == houseId){
+            // insert 成功后，MyBatis-Plus 会把数据库生成的 id 回填到 house.id。
+            houseMapper.insert(house);
+            // 新增 HouseStatus、TagHouse、CityHouse 都需要使用刚生成的 house.id 做关联。
             HouseStatus houseStatus = new HouseStatus();
             houseStatus.setHouseId(house.getId());
             houseStatus.setStatus(HouseStatusEnum.UP.name());
@@ -142,9 +150,51 @@ public class HouseServiceImpl implements IHouseService {
 
 
 
-        //5.缓存房源完整信息
+        // 新增或编辑完成后，统一刷新房源完整信息缓存。
         cacheHouse(house.getId());
         return house.getId();
+    }
+
+    private void editTagHouses(Long houseId,List<TagHouse> oldTagHouses, List<String> newTagCodes) {
+        // old: 1 2 3 4 5
+        // new: 3 4 5 6 7
+
+        // 需要删除 old 有、new 没有的 tagCodes，例如 1 2。
+        Set<String> oldTagCodes = oldTagHouses.stream()
+                .map(TagHouse::getTagCode)
+                .collect(Collectors.toSet());
+        List<String> deleteTagCode = oldTagCodes.stream()
+                .filter(oldTagCode -> !newTagCodes.contains(oldTagCode))
+                .collect(Collectors.toList());
+
+        if(!CollectionUtils.isEmpty(deleteTagCode)){
+            tagHouseMapper.delete(new LambdaQueryWrapper<TagHouse>()
+                    .eq(TagHouse::getHouseId,houseId)
+                    .in(TagHouse::getTagCode,deleteTagCode));
+
+        }
+
+        // 需要新增 new 有、old 没有的 tagCodes，例如 6 7。
+        List<TagHouse> newTagHouse =  newTagCodes.stream()
+                .filter(tagCode -> !oldTagCodes.contains(tagCode))
+                .map(newTagCode ->{
+                    TagHouse tagHouse = new TagHouse();
+                    tagHouse.setTagCode(newTagCode);
+                    tagHouse.setHouseId(houseId);
+                    return tagHouse;
+                }).collect(Collectors.toList());
+        if(!CollectionUtils.isEmpty(newTagHouse)){
+            tagHouseMapper.insert(newTagHouse);
+        }
+    }
+
+    /**
+     * 判断标签房源映射关系是否需要更新。
+     */
+    private boolean tagHouseNeedChange(List<TagHouse> oldTagHouses, List<String> newTagCodes) {
+        List<String> oldTagCodes = oldTagHouses.stream().map(TagHouse::getTagCode).sorted().collect(Collectors.toList());
+        newTagCodes = newTagCodes.stream().sorted().collect(Collectors.toList());
+        return !Objects.equals(oldTagCodes,newTagCodes);
     }
 
     /**
@@ -176,7 +226,7 @@ public class HouseServiceImpl implements IHouseService {
      * @return
      */
     private boolean cityHouseNeedChange(House oldHouse,  Long newCityId) {
-        return !oldHouse.getCityId().equals(newCityId);
+        return !Objects.equals(oldHouse.getCityId(), newCityId);
     }
 
 
@@ -277,6 +327,7 @@ public class HouseServiceImpl implements IHouseService {
             List<Tag> tags = tagMapper.selectList(new LambdaQueryWrapper<Tag>().in(Tag::getTagCode, tagCodes));
             houseDTO.setTags(BeanCopyUtil.copyListProperties(tags, TagDTO::new));
         }
+        return houseDTO;
 
     }
 
